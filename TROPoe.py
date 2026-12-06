@@ -1451,7 +1451,16 @@ for i in range(len(irs['secs'])):                        # { loop_i
                     wnumc = np.copy(precompute_prior_jacobian['wnumc0'])
                     mlev  = copy.deepcopy(precompute_prior_mlev)
                 else:
-                        # Otherwise, run the forward model and compute the Jacobian
+                        # Determine the number of spectral steps to take based upon gamma value
+                    if gfactor[itern] > 100:
+                        spectral_step = 3
+                    elif gfactor[itern] > 10:
+                        spectral_step = 2
+                    else:
+                        spectral_step = 1
+                    spectral_step = 1        # This is to always use a spectral step of 1
+
+                        # Run the forward model and compute the Jacobian
                     flag, Kij, FXn, wnumc, totaltime, mlev, tape3_info = \
                            Jacobian_Functions.compute_jacobian_irs_interpol(Xn, p, z,
                            vip['lbl_home'], lbldir, lbltmp, vip['lbl_std_atmos'], lbltp5, lbltp3,
@@ -1460,7 +1469,7 @@ for i in range(len(irs['secs'])):                        # { loop_i
                            vip['fix_co2_shape'], vip['fix_ch4_shape'], vip['fix_n2o_shape'],
                            vip['jac_max_ht'], irs['wnum'], vip['lblrtm_forward_threshold'],
                            location['alt'], rt_extra_layers, stdatmos, vip['lblrtm_jac_interpol_npts_wnum'],
-                           vip['irs_type'], tape3_info, vip, verbose, debug, doapodize=False) 
+                           spectral_step, vip['irs_type'], tape3_info, vip, verbose, debug, doapodize=False)
                         # Confirm that the TAPE3 is appropriate for this calculation
                     if((flag != 0) & (tape3_info['success'] > 0)):
                         if((lblwnum1 < tape3_info['minw']) or (tape3_info['maxw'] < lblwnum2)):

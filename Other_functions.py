@@ -76,7 +76,7 @@ import Output_Functions
 # create_lwc_profile()
 # create_iwc_profile()
 # estimate_tcld()
-
+# pade_exp()
 # condition_matrix()
 ################################################################################
 
@@ -1205,7 +1205,8 @@ def radxfer(wnum, t, od, sfc_t = None, sfc_e = None, upwelling = False):
     
     for k in range(k_start, k_end, k_step):
         # Get the transmission of the layer
-        trans = np.exp(-1*opd[:,k])
+        #trans = np.exp(-1*opd[:,k])
+        trans = pade_exp(-1*opd[:,k])
         
         # Compute the blackbody radiance at the boundary closet to the observer
         if upwelling:
@@ -3022,10 +3023,39 @@ def estimate_tcld(lwc, tropoe_temp, tropoe_hour, hour):
     tcld = np.sum(lwc*temp)/np.sum(lwc)
 
     return tcld
+
+###############################################################################
+# This Pade approximation for the exponential
+###############################################################################
+def pade_exp(x):
+    # Track whether input was a scalar so we can return a matching scalar
+    is_scalar = np.isscalar(x)
+
+    # Convert scalar, list, or array into a float64 NumPy array
+    arr = np.asarray(x, dtype=np.float64)
+
+    # Degree-4 [4/4] Padé approximant
+    xsq = arr * arr
+    even = 1680.0 + 180.0 * xsq + xsq * xsq
+    odd = arr * (840.0 + 20.0 * xsq)
+    val = (even + odd) / (even - odd)
+
+    # Apply a first order correction (manually determined)
+    xx = np.flip((-1)*np.asarray([0.0,0.5,1.0,1.5,2.0,2.5,3.0,3.5,4.0,4.5,5.0,5.5,6.0,6.5,7.0],dtype=np.float64))
+    cc = np.flip(np.asarray([0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0001,0.0003,0.0006,0.0010,0.0017,0.0026,0.0038,0.0054],dtype=np.float64))
+    val = val - np.interp(arr,xx,cc)
+
+    # Zero out values where x < -7 (works for 0D scalars, 1D lists, and ND arrays)
+    val = np.where(arr < -7.0, 0.0, val)
+
+    # Return a Python float if input was a scalar, otherwise return ndarray
+    return float(val) if is_scalar else val
+
 ###############################################################################
 # This function regularizes the input covariance matrix using Tikhonov Regularization (ridge) approach
 #     NewS = OrigS + alpha*Identity, for alpha small but greater than zero
 # where OrigS is a square covariance matrix, and alpha is the regularization parameter
+###############################################################################
 
 def condition_matrix(origS, alpha):
 

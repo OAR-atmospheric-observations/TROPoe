@@ -57,7 +57,7 @@ def compute_jacobian_irs_interpol(X, p, zz, lblhome, lbldir, lblroot, lbl_std_at
                     cbh, sspl, sspi, lblwnum1, lblwnum2, fixt, fixwv, doco2, doch4, don2o,
                     fixlcld, fixicld, fix_co2_shape, fix_ch4_shape, fix_n2o_shape,
                     jac_maxht, awnum, forward_threshold, sfc_alt, extra_layers,
-                    stdatmos, npts_per_wnum, irs_type, tape3_info, vip, 
+                    stdatmos, npts_per_wnum, in_spectral_step, irs_type, tape3_info, vip,
                     verbose, debug, doapodize):
 
     success = 0
@@ -71,6 +71,12 @@ def compute_jacobian_irs_interpol(X, p, zz, lblhome, lbldir, lblroot, lbl_std_at
 
     if npts_per_wnum is None:
         npts_per_wnum = 10
+
+    spectral_step = int(in_spectral_step)
+    if spectral_step < 1:
+        spectral_step = 1
+    elif spectral_step > 3:
+        spectral_step = 3
 
     doapoJac = False         # The flag to apodize (or not) when computing the jacobian
     doapoFor = doapodize     # The flag to apodize (or not) when computing the final forward calculation
@@ -277,6 +283,8 @@ def compute_jacobian_irs_interpol(X, p, zz, lblhome, lbldir, lblroot, lbl_std_at
         print(f"Unexpected error running LBLRTM: {e}")
         return success, -999., -999., -999., -999., -999., tape3_info
 
+    g1time = datetime.now() # DDT timing test
+
     # Now read in the baseline optical depths
     files1 = []
     files1 = files1 + sorted(glob.glob(lbldir+'.1/OD*'))
@@ -418,6 +426,8 @@ def compute_jacobian_irs_interpol(X, p, zz, lblhome, lbldir, lblroot, lbl_std_at
 
     wnum = np.copy(iv)
     gasod = np.copy(iod00)
+
+    g2time = datetime.now() # DDT timing test
 
     # Get the desired cloud absorption optical depth spectrum
     cldodvis = lwp * (3/2.) / reffl
@@ -958,11 +968,14 @@ def compute_jacobian_irs_interpol(X, p, zz, lblhome, lbldir, lblroot, lbl_std_at
     # monochromatic optical depths (whereas the above calculations used the 
     # reduced spectral resolution optical depths)
 
+    g3time = datetime.now() # DDT timing test
+
     if verbose >= 3:
         print('Forward model F(Xn) using radxfer and assuming clouds')
 
-    gasod = np.copy(od00)    # this is only the gaseous optical depths
-    totod = np.copy(od00)    # this will be the total (gas + cloud) optical depths
+    gasod = od00[:, ::spectral_step].copy()
+    totod = od00[:, ::spectral_step].copy()
+    v     = v[::spectral_step]
     lcldodir = np.interp(v,wnum,lcldodir)
     icldodir = np.interp(v,wnum,icldodir)
     totod[cldidx,:] += lcldodir + icldodir
@@ -971,7 +984,8 @@ def compute_jacobian_irs_interpol(X, p, zz, lblhome, lbldir, lblroot, lbl_std_at
     trans1 = np.copy(totod)
     trans1[0,:] = 1
     for i in range(1,len(t)-1):
-        trans1[i,:] = trans1[i-1,:]*np.exp(-totod[i-1,:])
+        #trans1[i,:] = trans1[i-1,:]*np.exp(-totod[i-1,:])
+        trans1[i,:] = trans1[i-1,:]*Other_functions.pade_exp(-totod[i-1,:])
 
         # Compute the reflected radiance from the cloud.
         # I am using my simple approximation for cloud reflectivity
@@ -1051,9 +1065,14 @@ def compute_jacobian_irs_interpol(X, p, zz, lblhome, lbldir, lblroot, lbl_std_at
     # Capture the total time and return
     etime = datetime.now()
     totaltime = (etime-stime).total_seconds()
-    if verbose >= 3:
-        print(' It took ' + str(totaltime) + ' s to compute Jacobian (interpol)')
     success = 1
+
+    # Some intermediate times
+    if verbose >= 2:
+        print(f"  In compute_jacobian_irs, it took {(g1time-stime).total_seconds():.2f} seconds for the LBLRTM calculations")
+        print(f"  In compute_jacobian_irs, it took {(g2time-g1time).total_seconds():.2f} seconds for the read/interpolation of the LBL ODs")
+        print(f"  In compute_jacobian_irs, it took {(g3time-g2time).total_seconds():.2f} seconds for the Jacobian")
+        print(f"  In compute_jacobian_irs, it took {( etime-g3time).total_seconds():.2f} seconds for the forward calc")
 
     return success, Kij, FXn, wnumc, totaltime, mlev, tape3_info
 ################################################################################
