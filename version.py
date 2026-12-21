@@ -19,6 +19,6 @@
 
 def get_software_version():
 
-   TROPoe_software_version = '1.3-3-g1f1a063'
+   TROPoe_software_version = '1.3-4-g053ac76'
 
    return TROPoe_software_version

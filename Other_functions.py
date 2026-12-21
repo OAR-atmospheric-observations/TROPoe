@@ -779,7 +779,7 @@ def update_pobs(irs, vip, ext_tseries, verbose):
 
         foo = np.where((irs['secs'][i]-(twin/2.)*60. <= irs['secs']) &
                        (irs['secs'] <= irs['secs'][i]+(twin/2.)*60.) &
-                       (cbh > 0) & (cfg < 3))[0]
+                       (cbh > 0) & (cfg < 2))[0]
         if len(foo) != 0:
             vals[i] =  1    # This is how I will mark samples in "inner"
             vcbh[i] = np.median(cbh[foo])
