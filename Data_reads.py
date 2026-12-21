@@ -1064,7 +1064,8 @@ def read_all_data(date, vip, dostop, verbose):
         fail = 1
     elif vceil['success'] == 0:
         print('  No ceil data -- using default cbh for entire period')
-        vceil = {'success':2, 'secs':irsch1['secs'], 'ymd':irsch1['ymd'], 'hour':irsch1['hour'], 'cbh':np.ones(len(irsch1['secs']))*-1}
+        vceil = {'success':2, 'secs':irsch1['secs'], 'ymd':irsch1['ymd'], 'hour':irsch1['hour'],
+                    'cbh':np.ones(len(irsch1['secs']))*-1, 'tres':-1}
 
     if ((fail == 1) & (dostop)):
         wait = input('Stopping for debugging. Press enter to continue')
@@ -2381,7 +2382,13 @@ def read_vceil(path, date, vip, ret_secs, verbose):
     ymd = yy*10000 + mm*100 + dd
     hour = np.array([((datetime.utcfromtimestamp(x)-datetime(yy[0],mm[0],dd[0])).total_seconds())/3600. for x in secs])
 
-    return ({'success':1, 'secs':secs, 'ymd':ymd, 'hour':hour, 'cbh':cbh})
+        # Compute the median temporal resolution of the ceilometer data
+    n = len(secs)
+    tres = np.median(secs[1:n]-secs[0:n-1]) / 60.   # minutes
+    if verbose >= 1:
+        print(f"      In read_vceil, the temporal resolution is {tres:.4f} minutes")
+
+    return ({'success':1, 'secs':secs, 'ymd':ymd, 'hour':hour, 'cbh':cbh, 'tres':tres})
 
 ################################################################################
 # This function puts the IRS data on the same temporal grid as the MWR data.

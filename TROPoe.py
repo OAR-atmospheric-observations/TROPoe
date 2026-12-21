@@ -597,6 +597,9 @@ else:
     irs['atmos_pres'][0:foo[0]]   = irs['atmos_pres'][foo[0]]
     irs['atmos_pres'][foo[-1]:-1] = irs['atmos_pres'][foo[-1]]
 
+        # Update the pobs fields in the IRS structure, based upon the surface temperature input
+irs = Other_functions.update_pobs(irs, vip, ext_tseries, verbose)
+
 # Capture the lat/lon/alt data in a structure.  Use the VIP supplied data
 location = {'lat':vip['station_lat'], 'lon':vip['station_lon'], 'alt':int(vip['station_alt'])}
 
@@ -1069,7 +1072,7 @@ for i in range(len(irs['secs'])):                        # { loop_i
 
     if vip['cbh_pobs_flag'] == 1:
             # A structure to keep track of these details (always a singleton)
-        cbh_pobs = {'idx':len(Y), 'cbh':irs['cbh'][i], 'mn':irs['pobs_mn'][i], 'sg':irs['pobs_sig'][i]}  
+        cbh_pobs = {'idx':len(Y), 'ht':irs['pobs_ht'][i], 'mn':irs['pobs_mn'][i], 'sg':irs['pobs_sig'][i]}
             # Now add the ob to the observation vector
         Y = np.append(Y, irs['pobs_mn'][i])
         nSy  = [[irs['pobs_sig'][i]**2]]
@@ -1077,7 +1080,7 @@ for i in range(len(irs['secs'])):                        # { loop_i
         sigY = np.append(sigY,irs['pobs_sig'][i])
         Sy = np.append(np.append(Sy,zero,axis=0),np.append(zero.T,nSy,axis=0),axis=1) # DDT-delete
         flagY = np.append(flagY, 13)
-        dimY = np.append(dimY, irs['cbh'][i])
+        dimY = np.append(dimY, irs['pobs_ht'][i])
 
     if vip['add_tropoe_co2_input_flag'] == 1:
         Y = np.append(Y, [in_tropoe['co2_FT'], in_tropoe['co2_BL']])
@@ -1919,24 +1922,11 @@ for i in range(len(irs['secs'])):                        # { loop_i
         # Perform the forward model calculation and compute the Jacobian for the RH pseudo observation at cloud base
         foo = np.where(flagY == 13)[0]
         if len(foo) > 0:
-            KK, FF, tmp_pobmn, tmp_pobsg = Jacobian_Functions.compute_jacobian_pobs(Xn, p, z, cbh_pobs, 
+            KK, FF = Jacobian_Functions.compute_jacobian_pobs(Xn, p, z, cbh_pobs,
                                                 vip, Y, sigY, fixtemp, fixwvmr, verbose)
-                # Are there misssing values in the pseudo-ob? If so, then we want to make
-                # the forward model calculation have the same value and put no sensitivity
-                # in the Jacobian there so that the retrieval is unaffected
-            bar = np.where(Y[foo] < -900)[0]
-            if len(bar) > 0:
-                FF[bar] = Y[foo[bar]]
-                KK[bar,:] = 0.
+                # Note: if there were missing values in the pseudo-ob, the above function treated it properly
             Kij = np.append(Kij, KK, axis = 0)
             FXn = np.append(FXn,FF)
-
-                # Now replace the current pseudo-ob in the obs vector with what should be used, 
-                # accounting for the cloud temperature and LWP and depending on the settings in the VIP
-            Y[cbh_pobs['idx']] = tmp_pobmn
-            sigY[cbh_pobs['idx']] = tmp_pobsg
-            Sm[cbh_pobs['idx'],cbh_pobs['idx']]    =    (tmp_pobsg)**2  # This is a little dangerous (assumes Sf = 0 for this index)
-            SmInv[cbh_pobs['idx'],cbh_pobs['idx']] = (1./tmp_pobsg)**2  # This is a little dangerous (assumes Sf = 0 for this index)
 
         # Perform the forward model calculation and compute the Jacobian for the 
         #    co2 "in_tropoe" portion of the observation vector

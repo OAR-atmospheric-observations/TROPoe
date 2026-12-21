@@ -40,6 +40,7 @@ import Output_Functions
 # get_aeri_bb_emis()
 # aeri_recal()
 # find_cloud()
+# update_pobs()
 # get_scat_properties()
 # od2numdens()
 # numdens2od()
@@ -560,21 +561,25 @@ def covariance_matrix_decorrelate_level(Sa,z,pblh,prior_pblh_decorrelate_factor)
 ################################################################################
 # Look at the VCEIL sample to determine if there is a cloud or not in the
 # FOV. If a cloud is found at a nearby time, then capture its median value.
-# First look in the innere window for a cloud, and if there is one, use that
-# height (most accurate). But if no cloud is found in the inner window, then
-# look in the outer window to find the approximate height where clouds could
-# be located (a bit less accurate). If both fail, then use the default CBH
+# First look for a "direct detection" within the tres of the retrieval (i.e.,
+# when the observation is within +/- vceil.tres).  That will be the most accurate.
+# If there is no cloud there, then look for clouds within the inner window, and
+# use the median value of the cloud heights within that window.  If there are no
+# clouds in the innter window, then look for clouds in the outer window, and
+# again use the median height (as an estimate to where clouds could be, if existing).
+# If all of those fail, then use default CBH.
+#   Also, allocate room for the pseudo CBH RH obs here, but don't populate it yet
 ################################################################################
 
 def find_cloud(irsch1, vceil, vip, verbose):
-    
+
     twin  = vip['cbh_window_in']    # Full-width of time window [minutes] for IRS observations [min]
     twout = vip['cbh_window_out']   # Full-width of time window [minutes] for IRS observations [max]
        
-        # The cloud flag. 1-> Inner window, 2-> Outer window, 3-> defaultCBH
+        # The cloud flag. 1-> Inner window (includes direct detection), 2-> Outer window, 3-> defaultCBH
     vcbh  = np.zeros(len(irsch1['secs']))         # The actual CBH
     pobmn = np.zeros(len(irsch1['secs']))-999.    # The pseudo-ob mean value (preload with missing to help logic below)
-    pobsg = np.zeros(len(irsch1['secs']))         # The pseudo-ob uncertainty
+    pobsg = np.zeros(len(irsch1['secs']))-999.    # The pseudo-ob uncertainty
     vflag = np.zeros(len(irsch1['secs']), dtype=int)         # The cloud flag
     
         # Only TROPoe uses the logig to deal with the pseudo-ob, so set a flag accordingly
@@ -614,9 +619,19 @@ def find_cloud(irsch1, vceil, vip, verbose):
                 vcbh[i]  = vip['cbh_default_ht']
                 vflag[i] = 3
                 if use_pobs == 1:
-                    pobmn[i] = vip['cbh_pobs_out_rh_val']
-                    pobsg[i] = vip['cbh_pobs_out_rh_uncert']
-    
+                    pobmn[i] = vip['cbh_pobs_env_rh_val']
+                    pobsg[i] = vip['cbh_pobs_env_rh_uncert']
+
+            # Now identify samples with direct detection.  Note that this will
+            # likely overwrite any "inner window" samples, but that is ok
+        if vceil['tres'] > 0:
+            foo = np.where(((irsch1['secs'][i]-vceil['tres']*60.-1) <= vceil['secs']) &
+                         (vceil['secs'] <= (irsch1['secs'][i]+vceil['tres']*60.+1)) &
+                         (vceil['cbh'] > 0))[0]
+            if len(foo) != 0:
+                vcbh[i]  = vceil['cbh'][foo[0]]
+                vflag[i] = 1
+
         # I need to handle the times at the beginning and end of the day that are 
         # within the outer window (so that the interpolation scheme below works)
     if use_pobs == 1:
@@ -624,22 +639,22 @@ def find_cloud(irsch1, vceil, vip, verbose):
             foo = np.where(vflag == 1)[0]
             if len(foo) > 0:
                 times  = [irsch1['secs'][foo[0]] - (twout/2.)*60, irsch1['secs'][foo[0]]]
-                valmn  = [vip['cbh_pobs_out_rh_val'],             vip['cbh_pobs_in_rh_val']]
-                valsg  = [vip['cbh_pobs_out_rh_uncert'],          vip['cbh_pobs_in_rh_uncert']]
+                valmn  = [vip['cbh_pobs_env_rh_val'],             vip['cbh_pobs_in_rh_val']]
+                valsg  = [vip['cbh_pobs_env_rh_uncert'],          vip['cbh_pobs_in_rh_uncert']]
                 pobmn[0] = np.interp(irsch1['secs'][0],times,valmn)
                 pobsg[0] = np.interp(irsch1['secs'][0],times,valsg)
         if(vflag[-1] == 2):    # Now work with the ending of the day
             foo = np.where(vflag == 1)[0]
             if len(foo) > 0:
                 times  = [irsch1['secs'][foo[-1]],       irsch1['secs'][foo[-1]] - (twout/2.)*60]
-                valmn  = [vip['cbh_pobs_in_rh_val'],     vip['cbh_pobs_out_rh_val']]
-                valsg  = [vip['cbh_pobs_in_rh_uncert'],  vip['cbh_pobs_out_rh_uncert']]
+                valmn  = [vip['cbh_pobs_in_rh_val'],     vip['cbh_pobs_env_rh_val']]
+                valsg  = [vip['cbh_pobs_in_rh_uncert'],  vip['cbh_pobs_env_rh_uncert']]
                 pobmn[0] = np.interp(irsch1['secs'][-1],times,valmn)
                 pobsg[0] = np.interp(irsch1['secs'][-1],times,valsg)
 
     if(verbose >= 2):
         foo = np.where(vflag == 1)[0]
-        print(f'  In find_cloud - there are {len(foo):d} samples that are inner')
+        print(f'  In find_cloud - there are {len(foo):d} samples that are inner or direct detect')
         foo = np.where(vflag == 2)[0]
         print(f'  In find_cloud - there are {len(foo):d} samples that are outer')
         foo = np.where(vflag == 3)[0]
@@ -676,12 +691,12 @@ def find_cloud(irsch1, vceil, vip, verbose):
                         if(np.abs(irsch1['secs'][foo1[-1]]-irsch1['secs'][foo[i]]) < 
                           np.abs(irsch1['secs'][foo[i]]-irsch1['secs'][foo2[0]])):
                             times = irsch1['secs'][foo1[-1]] + [0,(twout/2.)*60.]
-                            valmn = [pobmn[foo1[-1]],vip['cbh_pobs_out_rh_val']]
-                            valsg = [pobsg[foo1[-1]],vip['cbh_pobs_out_rh_uncert']]
+                            valmn = [pobmn[foo1[-1]],vip['cbh_pobs_env_rh_val']]
+                            valsg = [pobsg[foo1[-1]],vip['cbh_pobs_env_rh_uncert']]
                         else:
                             times = irsch1['secs'][foo2[0]] - [(twout/2.)*60.,0]
-                            valmn = [vip['cbh_pobs_out_rh_val'],pobmn[foo2[0]]]
-                            valsg = [vip['cbh_pobs_out_rh_uncert'],pobsg[foo2[0]]]
+                            valmn = [vip['cbh_pobs_env_rh_val'],pobmn[foo2[0]]]
+                            valsg = [vip['cbh_pobs_env_rh_uncert'],pobsg[foo2[0]]]
                         pobmn[foo[i]] = np.interp(irsch1['secs'][foo[i]],times,valmn)
                         pobsg[foo[i]] = np.interp(irsch1['secs'][foo[i]],times,valsg)
 
@@ -707,8 +722,104 @@ def find_cloud(irsch1, vceil, vip, verbose):
             'hatchopen':irsch1['hatchopen'], 'avg_instant':irsch1['avg_instant'],
             'wnum':irsch1['wnum'], 'radmn':irsch1['radmn'], 'noise':irsch1['noise'], 
             'atmos_pres':irsch1['atmos_pres'], 'nearSfcTb':irsch1['nearSfcTb'], 
-            'pobs_mn':pobmn, 'pobs_sig':pobsg,
+            'pobs_mn':pobmn, 'pobs_sig':pobsg, 'pobs_ht':vcbh,
             'tsfc':irsch1['tsfc'], 'fv':irsch1['fv'], 'fa':irsch1['fa'], 'missingDataFlag':irsch1['missingDataFlag']})
+
+################################################################################
+# This function updates the pseudo-observations at cloud base.  It uses the
+# surface met data to perform an initial screening to eliminate ice clouds.
+# It then assumes all ceilometer observations in the inner window are real, and
+# will use the inner RH value for that point.  Times outside the outer window
+# will use the ambient environment RH.
+################################################################################
+
+def update_pobs(irs, vip, ext_tseries, verbose):
+
+    twin  = vip['cbh_window_in']    # Full-width of time window [minutes] for IRS observations [min]
+    twout = vip['cbh_window_out']   # Full-width of time window [minutes] for IRS observations [max]
+
+        # Copy the CBH data into a separate array
+    cbh = np.copy(irs['cbh'])       # Original CBH array, which will be screened for tall clouds
+    cfg = np.copy(irs['cbhflag'])   # Original CBH flag array.  I will use it to watch for default-clouds
+
+        # Compute a fixed temperature profile from the mean surface temperature ob
+    temp = np.copy(ext_tseries['temp'][0,:])    # This field is 2-d, in case I want to replicate any values via the VIP
+    foo  = np.where(temp > -700)[0]
+    if len(foo) == 0:
+        maxht_temp = 20.        # Put the temperature-determined maximum height value super high so it has no influence [km]
+    else:
+        if(ext_tseries['tunit'] != 'degC'):
+            print('DDT -- I did not think this would happen in update_pobs -- abort')
+            sys.exit()
+        tsfc = np.nanmean(temp[foo])
+        lapse = 7.0     # degC / km
+        maxht_temp = (tsfc - vip['cbh_pobs_cld_temp_thres']) / lapse    # the maximum height [km] that we should use
+        if verbose >= 1:
+            print(f"        In update_pobs, the mean(Tsfc) = {tsfc:.2f} degC and maxHt is {maxht_temp:.3f}")
+
+        # Identify any clouds above max height, and pretend they do not exist for the pseudo-obs perspective
+    maxht = min([maxht_temp,vip['cbh_pobs_cld_maxht']])   # Use the lower of the temperature-determined max height and VIP entry
+    foo = np.where(cbh > maxht)[0]
+    if len(foo) > 0:
+        cbh[foo] = -1
+
+        # Now that we have a modified CBH field, we need to re-determine which obs are inner vs outer vs neither (default)
+        # Make an array of zeros.  Zero denotes that the cloud at this time is neither
+    vals = np.zeros(len(irs['secs']))
+    vcbh = np.zeros(len(irs['secs']))-1        # The actual CBH dimension for each pseudo-ob
+
+        # Loop over the samples, looking for "outer" first, and then "inner"
+    for i in range(len(irs['secs'])):
+        foo = np.where((irs['secs'][i]-(twout/2.)*60. <= irs['secs']) &
+                       (irs['secs'] <= irs['secs'][i]+(twout/2.)*60.) &
+                       (cbh > 0) & (cfg < 3))[0]
+        if len(foo) != 0:
+            vals[i] = -1    # This is how I will mark samples in "outer"
+            vcbh[i] = np.median(cbh[foo])
+
+        foo = np.where((irs['secs'][i]-(twin/2.)*60. <= irs['secs']) &
+                       (irs['secs'] <= irs['secs'][i]+(twin/2.)*60.) &
+                       (cbh > 0) & (cfg < 3))[0]
+        if len(foo) != 0:
+            vals[i] =  1    # This is how I will mark samples in "inner"
+            vcbh[i] = np.median(cbh[foo])
+
+        # Now interpolate over any outer gaps. This is done by looping over the points
+        # that are flagged as outer, and finding the closest inner point, and ramping from there
+    foo = np.where(vals < 0)[0]     # Outer points
+    bar = np.where(vals == 1)[0]    # Inner points
+        # If there are no inner points, then we assume (will force) there are no outer ones either
+        # This really should never happen, but always good to trap for these sorts of things...
+    if len(bar) <= 0:
+        print("        WARNING in update_pobs: this should not happen (but continuing on anyway)")
+        vals[foo] = 0
+
+        # Loop over the outer points, finding the closest inner one...
+    if len(foo) > 0:
+        for i in range(len(foo)):
+            tdel = irs['secs'][foo[i]] - irs['secs'][bar]
+            feh  = np.where(abs(tdel) == min(abs(tdel)))[0]
+            if tdel[feh[0]] < 0:
+                vals[foo[i]] = np.interp(irs['secs'][foo[i]],[-60*(twout-twin)/2.,0]+irs['secs'][bar[feh[0]]],[0,1])
+                vcbh[foo[i]] = vcbh[bar[feh[0]]]
+            else:
+                vals[foo[i]] = np.interp(irs['secs'][foo[i]],[0,60*(twout-twin)/2.]+irs['secs'][bar[feh[0]]],[1,0])
+                vcbh[foo[i]] = vcbh[bar[feh[0]]]
+
+        # Now use this to determine the pobs_mn values
+    irs['pobs_mn']  = vals * (vip['cbh_pobs_in_rh_val']-vip['cbh_pobs_env_rh_val']) + vip['cbh_pobs_env_rh_val']
+        # Now use this to determine the pobs_sig values
+    irs['pobs_sig'] = np.interp(vals,[0,1],[vip['cbh_pobs_env_rh_uncert'],vip['cbh_pobs_in_rh_uncert']])
+        # Any places where vals is zero have no valid Pobs, and should not be used
+    foo = np.where(vals == 0)[0]
+    if len(foo) > 0:
+        irs['pobs_mn'][foo]  = -999.
+        irs['pobs_sig'][foo] = -999.
+
+        # And capture the actual height dimension for the pseudo-obs
+    irs['pobs_ht'] = vcbh
+
+    return irs
 
 ################################################################################
 # This routine returns the emissivity spectrum for the AERI blackbodies,

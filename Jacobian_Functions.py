@@ -506,7 +506,7 @@ def compute_jacobian_irs_interpol(X, p, zz, lblhome, lbldir, lblroot, lbl_std_at
                 Kij[:,kk] = 0.
             else:
                 gasod = np.copy(iod00)              # Take baseline monochromatic ODs
-                gasod[kk,:] = np.copy(iod11[kk,:])          # Insert in the OD from perturbed temp run
+                gasod[kk,:] = np.copy(iod11[kk,:])          # Insert in the OD from perturbed temp run (DDT -- fix this by adding 2nd layer too)
 
                 # Add the absorption cloud optical depth to the right altitude
                 gasod[cldidx,:] += lcldodir + icldodir
@@ -552,7 +552,7 @@ def compute_jacobian_irs_interpol(X, p, zz, lblhome, lbldir, lblroot, lbl_std_at
                 Kij[:,kk+k] = 0.
             else:
                 gasod = np.copy(iod00)           # Take baseline ODs
-                gasod[kk,:] = np.copy(iod22[kk,:])        # Insert in the OD from perturbed H2O run
+                gasod[kk,:] = np.copy(iod22[kk,:])        # Insert in the OD from perturbed H2O run (DDT -- need the 2nd layer added here)
 
                 # Add the absorption cloud optical depth to the right altitude
                 gasod[cldidx,:] += lcldodir + icldodir
@@ -1381,18 +1381,25 @@ def compute_jacobian_pobs(Xn, p, z, cbh_pobs, vip, Y, sigY, fixt, fixwv, verbose
         # Allocate space
     Kij = np.zeros((1,len(Xn)))
 
+        # If the pseudo-ob is missing, return that same value for the forward
+        # calculation with an all-zero Jacobian
+    if cbh_pobs['mn'] < -900:
+        FXn = np.array(cbh_pobs['mn'],dtype=float)
+        return Kij, FXn
+
+        # Otherwise, we have a valid pseudo-ob, so compute the Jacobian.
         # Compute the RH at the CBH.  First extract out the T and q vectors
     k   = len(z)
     t   = Xn[0:k]
     q   = Xn[k:2*k]
     lwp = Xn[2*k]
     rh  = Calcs_Conversions.w2rh(q, p, t) * 100.  # Convert to %rh
-    FXn = np.interp(cbh_pobs['cbh'], z, rh)
+    FXn = np.interp(cbh_pobs['ht'], z, rh)
 
         # Now compute the Jacobian
     delt = 0.5
-    foo1 = np.where(z <  cbh_pobs['cbh'])[0]
-    foo2 = np.where(z >= cbh_pobs['cbh'])[0]
+    foo1 = np.where(z <  cbh_pobs['ht'])[0]
+    foo2 = np.where(z >= cbh_pobs['ht'])[0]
     if((len(foo1) > 0) & (len(foo2) > 0)):
             # Only compute the sensitivity wrt temperature if the temperature is not fixed
         if(fixt != 1):    
@@ -1402,13 +1409,13 @@ def compute_jacobian_pobs(Xn, p, z, cbh_pobs, vip, Y, sigY, fixt, fixwv, verbose
             qq            = np.copy(q)
             tt[foo1[-1]]  = t[foo1[-1]] + delt
             rh0 = Calcs_Conversions.w2rh(qq, p, tt) * 100.  # Convert to %rh
-            rh1 = np.interp(cbh_pobs['cbh'], z, rh0)
+            rh1 = np.interp(cbh_pobs['ht'], z, rh0)
             Kij[0,foo1[-1]] = (rh1-FXn) / delt
                 #    The layer at or above the cloud
             tt           = np.copy(t)
             tt[foo2[0]]  = t[foo2[0]] + delt
             rh0 = Calcs_Conversions.w2rh(qq, p, tt) * 100.  # Convert to %rh
-            rh1 = np.interp(cbh_pobs['cbh'], z, rh0)
+            rh1 = np.interp(cbh_pobs['ht'], z, rh0)
             Kij[0,foo2[0]] = (rh1-FXn) / delt
 
             # Only compute the sensitivity wrt water vapor if the WVMR is not fixed
@@ -1419,53 +1426,16 @@ def compute_jacobian_pobs(Xn, p, z, cbh_pobs, vip, Y, sigY, fixt, fixwv, verbose
             qq            = np.copy(q)
             qq[foo1[-1]]  = q[foo1[-1]]*0.99
             rh0 = Calcs_Conversions.w2rh(qq, p, tt) * 100.  # Convert to %rh
-            rh1 = np.interp(cbh_pobs['cbh'], z, rh0)
+            rh1 = np.interp(cbh_pobs['ht'], z, rh0)
             Kij[0,k+foo1[-1]] = (rh1-FXn) / (qq[foo1[-1]] - q[foo1[-1]])
                 #    The layer at or above the cloud
             qq           = np.copy(q)
             qq[foo2[0]]  = q[foo2[0]]*0.99
             rh0 = Calcs_Conversions.w2rh(qq, p, tt) * 100.  # Convert to %rh
-            rh1 = np.interp(cbh_pobs['cbh'], z, rh0)
+            rh1 = np.interp(cbh_pobs['ht'], z, rh0)
             Kij[0,k+foo2[0]] = (rh1-FXn) / (qq[foo2[0]] - q[foo2[0]])
 
-        # Now evaluate the current state of the state vector to see apply the proper 
-        # value and uncertainty to the pseudo-ob (what is currently in place depends
-        # on the cloud temperature and the LWP)
-            # Look at the cloud temperature first
-    valm0 = vip['cbh_pobs_out_rh_val']
-    vals0 = vip['cbh_pobs_out_rh_uncert']
-    valm1 = cbh_pobs['mn']
-    vals1 = cbh_pobs['sg']
-    tcld = np.interp(cbh_pobs['cbh'], z, t)
-    if(tcld < vip['cbh_pobs_cld_temp_thres']):
-        pobsmn1 = valm0
-        pobssg1 = vals0
-    elif(tcld > vip['cbh_pobs_cld_temp_thres']+vip['cbh_pobs_cld_temp_buffer']):
-        pobsmn1 = valm1
-        pobssg1 = vals1
-    else:
-        pobsmn1 = np.interp(tcld,[vip['cbh_pobs_cld_temp_thres'],vip['cbh_pobs_cld_temp_thres']+vip['cbh_pobs_cld_temp_buffer']],[valm0,valm1])
-        pobssg1 = np.interp(tcld,[vip['cbh_pobs_cld_temp_thres'],vip['cbh_pobs_cld_temp_thres']+vip['cbh_pobs_cld_temp_buffer']],[vals0,vals1])
-            # Look at the LWP next
-    if(lwp < vip['cbh_pobs_lwp_thres']):
-        pobsmn2 = valm0
-        pobssg2 = vals0
-    elif(tcld > vip['cbh_pobs_lwp_thres']+vip['cbh_pobs_lwp_buffer']):
-        pobsmn2 = valm1
-        pobssg2 = vals1
-    else:
-        pobsmn2 = np.interp(lwp,[vip['cbh_pobs_lwp_thres'],vip['cbh_pobs_lwp_thres']+vip['cbh_pobs_lwp_buffer']],[valm0,valm1])
-        pobssg2 = np.interp(lwp,[vip['cbh_pobs_lwp_thres'],vip['cbh_pobs_lwp_thres']+vip['cbh_pobs_lwp_buffer']],[vals0,vals1])
-
-            # Now take the most conservative option (the one with the largest uncertainty) to use as the current pseudo-ob
-    if(pobssg2 > pobssg1):
-        mn_pob = pobsmn2
-        sg_pob = pobssg2
-    else:
-        mn_pob = pobsmn1
-        sg_pob = pobssg1
-
-    return Kij, [[FXn]], mn_pob, sg_pob
+    return Kij, FXn
 
 ################################################################################
 # This function performs the forward model calculation and computes the jacobian
