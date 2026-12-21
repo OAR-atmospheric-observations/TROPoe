@@ -743,7 +743,9 @@ def read_irs_ch(path,date,irs_type,fv,fa,irs_spec_cal_factor,
     if len(foo) > 0:
         mnwnum = np.mean(wnum[foo])
         for i in range(len(hour)):
-            nearSfcTb[i] = Calcs_Conversions.invplanck(mnwnum,np.mean(mrad[foo,i])) - 273.15
+            nearSfcTb[i] = Calcs_Conversions.invplanck(mnwnum,np.mean(mrad[foo,i]))
+            if nearSfcTb[i] > -990:
+                nearSfcTb[i] = nearSfcTb[i] - 273.15
 
     # Sometimes the data are not in time-ascending order.  So sort the data
     sidx = np.argsort(chsecs)
@@ -2571,7 +2573,8 @@ def grid_irs(ch1, irssum, avg_instant, hatchOpenSwitch, missingDataFlagSwitch,
     bar = np.where((wnum >= 670) & (wnum <= 675))[0]
     if len(bar) >= 8:
         Tsfc = Calcs_Conversions.invplanck(np.nansum(wnum[bar])/np.float(len(bar)),np.nansum(rrad[bar,:],axis = 0)/np.float(len(bar)))
-        Tsfc = Tsfc - 273.16
+        if Tsfc > -990:
+            Tsfc = Tsfc - 273.16
 
         bar = np.where(np.isnan(Tsfc))
 

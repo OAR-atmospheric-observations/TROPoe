@@ -44,6 +44,9 @@ import numpy as np
 
 def planck(wn,temp):
     
+    if temp <= 0:
+        return, -999.
+
     #From the LBLRTM v6.01. These radiation constants, according to inline
     #LBLRTM documentation, are taken from NIST
     
@@ -59,6 +62,9 @@ def planck(wn,temp):
 ################################################################################
 
 def planck_microwave(v,T):
+
+    if T <= 0:
+        return, -999.
 
     h = 6.626070040e-34       # J s
     c = 2.99792458e8          # m / s
@@ -76,6 +82,9 @@ def planck_microwave(v,T):
     
 def invplanck(wn,rad):
     
+    if rad <= 0:
+        return, -999.
+
     c1 = 1.191042722e-12
     c2 = 1.4387752          # units are [K cm]
     c1 = c1 * 1e7           # units are now [mW/m2/ster/cm-4]
@@ -89,6 +98,10 @@ def invplanck(wn,rad):
 ################################################################################
 
 def inv_planck_microwave(v, I):
+
+    if I <= 0:
+        return, -999.
+
     h = 6.626070040e-34       # J s
     c = 2.99792458e8          # m / s
     k = 1.38064852e-23        # J / K

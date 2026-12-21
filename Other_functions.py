@@ -2948,7 +2948,9 @@ def do_tcld_cbh(obswnum, obsrad, Xn, z, mlev_cbh, vip, verbose=1):
         return cbh
 
         # Calculate the blackbody temperature in this window channel [degC]
-    winTb = Calcs_Conversions.invplanck(np.mean(obswnum[ix0]),np.mean(obsrad[ix0])) - 273.15
+    winTb = Calcs_Conversions.invplanck(np.mean(obswnum[ix0]),np.mean(obsrad[ix0]))
+    if winTb > -990:
+        winTb = winTb - 273.15
         # Extract out the temperature profile from the retrieval
     retT  = Xn[0:len(z)]
         # Find the heights where the retrieved temperature is smaller than the window Tb
