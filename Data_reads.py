@@ -2573,13 +2573,9 @@ def grid_irs(ch1, irssum, avg_instant, hatchOpenSwitch, missingDataFlagSwitch,
     bar = np.where((wnum >= 670) & (wnum <= 675))[0]
     if len(bar) >= 8:
         Tsfc = Calcs_Conversions.invplanck(np.nansum(wnum[bar])/np.float(len(bar)),np.nansum(rrad[bar,:],axis = 0)/np.float(len(bar)))
-        if Tsfc > -990:
-            Tsfc = Tsfc - 273.16
-
-        bar = np.where(np.isnan(Tsfc))
-
+        bar  = np.where(Tsfc > -990.)[0]
         if len(bar) > 0:
-            Tsfc[bar] = -999.
+            Tsfc[bar] = Tsfc[bar] - 273.16
     else:
         Tsfc = np.ones(len(secs))*-999.
 

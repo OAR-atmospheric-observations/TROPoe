@@ -82,13 +82,14 @@ def planck_microwave(v,T):
     
 def invplanck(wn,rad):
     
-    if rad <= 0:
-        return -999.
-
     c1 = 1.191042722e-12
     c2 = 1.4387752          # units are [K cm]
     c1 = c1 * 1e7           # units are now [mW/m2/ster/cm-4]
     temp = c2 * wn / (np.log(1.0 + (c1 * ((wn)**3.0) / rad)))
+
+    foo = np.where(rad <= 0)[0]
+    if len(foo) > 0:
+        temp[foo] = -999.
     
     return temp
     
@@ -99,15 +100,16 @@ def invplanck(wn,rad):
 
 def inv_planck_microwave(v, I):
 
-    if I <= 0:
-        return -999.
-
     h = 6.626070040e-34       # J s
     c = 2.99792458e8          # m / s
     k = 1.38064852e-23        # J / K
     vv = v * 1e9      # Convert frequency from GHz to Hz
     lambda_si = c / vv
     T = (h*vv/k)*1/np.log((2*h*vv/(I*(lambda_si**2.)))+1.)
+
+    foo = np.where(I <= 0)[0]
+    if len(foo) > 0:
+        T[foo] = -999.
     
     return T
     
