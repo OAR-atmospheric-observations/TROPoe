@@ -1216,12 +1216,34 @@ for i in range(len(irs['secs'])):                        # { loop_i
         # Build a first guess from the IRS-estimated surface temperture,
         # an assumed lapse rate, and a 60% RH as first guess
         if verbose >= 3:
-            print('Using Tsfc with lapse rate and 60& RH as first guess')
+            print('Using Tsfc with lapse rate and 60% RH as first guess')
         first_guess = 'Tsfc with lapse rate and 60% RH'
         lapserate = -7.0        # C / km
         constRH = 60.           # percent RH
-        t = irs['tsfc'][i] + z*lapserate
-        p = Calcs_Conversions.inv_hypsometric(z, t+273.16, irs['atmos_pres'][i])  # [mb]
+
+        # Identify the surface temperature and surface pressure.  Check the external
+        # timeseries for valid values first, then the IRS time series.
+        if ext_tseries['temp'][0,i] > -900:
+            tsfc = ext_tseries['temp'][0,i]
+        elif irs['tsfc'][i] > -900:
+            tsfc = irs['tsfc'][i]
+        else:
+            print('Error: Unable to find a valid in-situ temperature value for first_guess construction -- aborting')
+            VIP_Databases_functions.abort(lbltmpdir,date)
+            sys.exit()
+
+        if ext_tseries['psfc'][i] > -900:
+            psfc = ext_tseries['psfc'][i]
+        elif irs['psfc'][i] > -900:
+            psfc = irs['psfc'][i]
+        else:
+            print('Error: Unable to find a valid in-situ pressure value for first_guess construction -- aborting')
+            VIP_Databases_functions.abort(lbltmpdir,date)
+            sys.exit()
+
+            # Now build the first guess profile
+        t = tsfc + z*lapserate
+        p = Calcs_Conversions.inv_hypsometric(z, t+273.16, psfc)  # [mb]
         q = Calcs_Conversions.rh2w(t, np.ones(len(z))*constRH/100., p)
         X0 = np.concatenate([t, q, Xa[nX:nX+13]])    # T, Q, LWP, ReL, TauI, ReI, co2(3), ch4(3), n2o(3)
     elif vip['first_guess'] == 3:
