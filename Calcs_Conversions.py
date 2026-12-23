@@ -89,7 +89,10 @@ def invplanck(wn,rad):
 
     foo = np.where(rad <= 0)[0]
     if len(foo) > 0:
-        temp[foo] = -999.
+        if np.isscalar(rad):
+            temp = -999.
+        else:
+            temp[foo] = -999.
     
     return temp
     
@@ -109,7 +112,10 @@ def inv_planck_microwave(v, I):
 
     foo = np.where(I <= 0)[0]
     if len(foo) > 0:
-        T[foo] = -999.
+        if np.isscalar(I):
+            T = -999.
+        else:
+            T[foo] = -999.
     
     return T
     
